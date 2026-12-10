@@ -5,8 +5,11 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+
+load_dotenv()
 
 from app.sequencer import NightWatchSequencer
 from app.validator import ValidationError, validate_event
