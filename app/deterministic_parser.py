@@ -70,12 +70,19 @@ _PLAIN_ENUM_VALUES: dict[str, dict[str, str]] = {
         "internal": "INTERNAL",
         "internal rail": "INTERNAL",
         "internal transfer": "INTERNAL",
+        "npsb rail": "NPSB",
+        "beftn rail": "BEFTN",
+        "rtgs rail": "RTGS",
     },
     "event.entry_mode": {
         "online": "ONLINE",
+        "online card payment": "ONLINE",
+        "online payment": "ONLINE",
         "pos": "POS",
         "in-person pos": "POS",
         "point of sale": "POS",
+        "point-of-sale": "POS",
+        "in person": "POS",
     },
     "event.verdict": {
         "fraud": "FRAUD",
@@ -85,19 +92,32 @@ _PLAIN_ENUM_VALUES: dict[str, dict[str, str]] = {
     },
     "event.customer.segment": {
         "student": "STUDENT",
+        "student customer": "STUDENT",
         "salaried": "SALARIED",
+        "salaried customer": "SALARIED",
         "business": "BUSINESS",
+        "business customer": "BUSINESS",
         "elderly": "ELDERLY",
+        "elderly customer": "ELDERLY",
         "expat_family": "EXPAT_FAMILY",
         "expat family": "EXPAT_FAMILY",
+        "expat family customer": "EXPAT_FAMILY",
         "general": "GENERAL",
+        "general customer": "GENERAL",
     },
     "event.customer.age_band": {
         "18-25": "18-25",
+        "18 to 25": "18-25",
         "26-35": "26-35",
+        "26 to 35": "26-35",
         "36-45": "36-45",
+        "36 to 45": "36-45",
         "46-59": "46-59",
+        "46 to 59": "46-59",
         "60+": "60+",
+        "60 or more": "60+",
+        "60 and over": "60+",
+        "60 or older": "60+",
     },
 }
 
@@ -421,7 +441,9 @@ def resolve_english_fact_name(raw_subject: str) -> str:
     # ------------------------------------------------------------------
     # 1. Minutes-since features & built-in mins_since_beneficiary_add
     # ------------------------------------------------------------------
-    if re.search(r"\b(?:minutes|mins|time)\s+since\b", s):
+    if re.search(r"\b(?:minutes|mins|time)\s+since\b", s) or (
+        ("minutes" in s or "mins" in s) and "beneficiary" in s and ("add" in s or "since" in s)
+    ):
         if "beneficiary" in s:
             return "counterparty.mins_since_beneficiary_add"
         if "sim swap" in s or "sim_swap" in s or "sim-swap" in s:
@@ -448,6 +470,20 @@ def resolve_english_fact_name(raw_subject: str) -> str:
         ):
             return "f.mins_since_out"
         return _slugify_unknown(s)
+
+    # Early non-windowed built-in check for 'how many days ago ... first paid/seen'
+    # so 'how many' doesn't misroute into windowed count features!
+    if "day" in s and any(
+        k in s
+        for k in (
+            "first seen",
+            "first_seen",
+            "first paid",
+            "first sent",
+            "first transfer",
+        )
+    ):
+        return "counterparty.first_seen_days"
 
     # ------------------------------------------------------------------
     # 2. Windowed historical features (whenever a minute/hour window is present)
@@ -677,11 +713,38 @@ def resolve_english_fact_name(raw_subject: str) -> str:
     # ------------------------------------------------------------------
     # 4. Built-in Facts (8)
     # ------------------------------------------------------------------
-    if "balance" in s:
+    if "balance" in s or any(
+        k in s
+        for k in (
+            "could still spend",
+            "can still spend",
+            "spendable",
+            "available funds",
+        )
+    ):
         return "account.balance"
-    if "hour" in s and ("dhaka" in s or "day" in s or "transaction" in s or "txn" in s or "event" in s or s == "the hour" or s == "hour"):
+    if "hour" in s and (
+        "dhaka" in s
+        or "clock" in s
+        or "local" in s
+        or "day" in s
+        or "transaction" in s
+        or "txn" in s
+        or "event" in s
+        or s in ("the hour", "hour")
+    ):
         return "txn.hour"
-    if ("home geo" in s or "home location" in s) and (
+    if any(
+        h in s
+        for h in (
+            "home geo",
+            "home location",
+            "home city",
+            "home district",
+            "home region",
+            "home area",
+        )
+    ) and (
         any(
             k in s
             for k in (
@@ -695,9 +758,12 @@ def resolve_english_fact_name(raw_subject: str) -> str:
                 "txn",
                 "this event",
                 "outside",
+                "different",
             )
         )
-        or re.search(r"\b(?:in|at|from)\s+(?:the\s+|their\s+)?(?:customer'?s?\s+)?home\b", s)
+        or re.search(
+            r"\b(?:in|at|from)\s+(?:the\s+|their\s+)?(?:customer'?s?\s+)?home\b", s
+        )
     ):
         return "txn.geo_is_home"
     if any(
@@ -707,17 +773,37 @@ def resolve_english_fact_name(raw_subject: str) -> str:
             "percentage of",
             "pct of",
             "% of",
+            "percentage",
+            "percent",
         )
     ) and ("monthly" in s or "average" in s or "avg" in s):
         return "txn.amount_pct_of_monthly_avg"
     if ("payee" in s or "counterparty" in s or "recipient" in s) and (
-        "is new" in s or "new payee" in s or "new counterparty" in s or "never seen" in s
+        "is new" in s
+        or "new payee" in s
+        or "new counterparty" in s
+        or "never seen" in s
+        or "never paid" in s
     ):
         return "counterparty.is_new"
-    if ("first seen" in s or "first_seen" in s) and "day" in s:
+    if "day" in s and any(
+        k in s
+        for k in (
+            "first seen",
+            "first_seen",
+            "first paid",
+            "first sent",
+            "first transfer",
+        )
+    ):
         return "counterparty.first_seen_days"
-    if ("payee" in s or "counterparty" in s or "recipient" in s) and (
-        "confirmed fraud" in s or "fraudulent" in s or "known fraud" in s
+    if ("payee" in s or "counterparty" in s or "recipient" in s or "beneficiary" in s) and (
+        "confirmed fraud" in s
+        or "fraudster" in s
+        or "fraudulent" in s
+        or "known fraud" in s
+        or ("confirmed" in s and "fraud" in s)
+        or ("analyst" in s and "fraud" in s)
     ):
         return "counterparty.confirmed_fraud"
 
@@ -989,6 +1075,93 @@ def _parse_atomic_leaf(clause: str, strings: list[str]) -> dict[str, Any]:
     s = clause.strip().strip(".").strip()
     # Strip leading numbering/bullets like "(1)", "1.", "a)", "- "
     s = re.sub(r"^(?:\(\d+\)|\([a-zA-Z]\)|\d+[.)]|[a-zA-Z]\)|[-•*])\s*", "", s).strip()
+    low_pre = re.sub(r"\s+", " ", s.lower()).strip()
+
+    # 0. Pre-intercept natural-English phrasing that would otherwise collide with numeric/generic regexes!
+    # Age band phrasing: "the customer is aged 60 or more", "customer is aged 18 to 25"
+    m_aged = re.match(
+        r"^(?:the\s+)?customer\s+is\s+(?:aged\s+|in\s+age\s+band\s+)?(18\s*(?:-|to)\s*25|26\s*(?:-|to)\s*35|36\s*(?:-|to)\s*45|46\s*(?:-|to)\s*59|60\+|60\s+or\s+(?:more|older)|60\s+and\s+(?:over|above))$",
+        low_pre,
+    )
+    if m_aged:
+        raw_band = re.sub(r"\s+", " ", m_aged.group(1)).strip()
+        raw_band = re.sub(r"\s*-\s*", "-", raw_band)
+        band_val = _PLAIN_ENUM_VALUES["event.customer.age_band"][raw_band]
+        return {"fact": "event.customer.age_band", "op": "eq", "value": band_val}
+
+    # Customer segment phrasing: "the customer is an elderly customer", "the customer is salaried"
+    m_seg = re.match(
+        r"^(?:the\s+)?customer\s+is\s+(?:a\s+|an\s+|in\s+the\s+)?(student|salaried|business|elderly|expat[\s_]family|general)(?:\s+customer|\s+segment)?$",
+        low_pre,
+    )
+    if m_seg:
+        seg_key = m_seg.group(1).replace("_", " ")
+        return {
+            "fact": "event.customer.segment",
+            "op": "eq",
+            "value": _PLAIN_ENUM_VALUES["event.customer.segment"][seg_key],
+        }
+
+    # Rail phrasing: "the transfer is sent by RTGS", "it is sent via internal transfer"
+    m_rail_sent = re.match(
+        r"^(?:this|it|the\s+transfer|the\s+payment|the\s+transaction)\s+(?:is\s+|was\s+)?(?:sent\s+(?:by|via|over|through)|uses(?:\s+the)?)\s+(npsb|beftn|rtgs|internal(?:\s+transfer|\s+rail)?)(?:\s+rail)?$",
+        low_pre,
+    )
+    if m_rail_sent:
+        r_key = m_rail_sent.group(1).strip()
+        return {
+            "fact": "event.rail",
+            "op": "eq",
+            "value": _PLAIN_ENUM_VALUES["event.rail"][r_key],
+        }
+
+    # Entry mode phrasing: "this is an online card payment", "the card payment is at a point of sale"
+    if re.match(
+        r"^(?:this\s+is\s+an\s+online\s+card\s+(?:payment|transaction)|(?:the\s+)?card\s+(?:payment|transaction)\s+(?:is|was)\s+online)$",
+        low_pre,
+    ):
+        return {"fact": "event.entry_mode", "op": "eq", "value": "ONLINE"}
+    if re.match(
+        r"^(?:this\s+is\s+a\s+(?:pos|point[\s-]of[\s-]sale)\s+card\s+(?:payment|transaction)|(?:the\s+)?card\s+(?:payment|transaction)\s+(?:is|was)\s+(?:at\s+a\s+)?(?:pos|point[\s-]of[\s-]sale))$",
+        low_pre,
+    ):
+        return {"fact": "event.entry_mode", "op": "eq", "value": "POS"}
+
+    # Confirmed fraudster phrasing: "the payee has been confirmed as a fraudster by the bank's analysts"
+    if re.search(
+        r"^(?:the\s+|this\s+)?(?:payee|counterparty|recipient)\s+(?:is|was|has\s+been)\s+not\s+.*?\b(?:confirmed|known)\b.*?\bfraud",
+        low_pre,
+    ):
+        return {"fact": "counterparty.confirmed_fraud", "op": "eq", "value": False}
+    if re.search(
+        r"^(?:the\s+|this\s+)?(?:payee|counterparty|recipient)\s+(?:is|was|has\s+been)\s+.*?\b(?:confirmed|flagged|marked|known)\b.*?\bfraud",
+        low_pre,
+    ):
+        return {"fact": "counterparty.confirmed_fraud", "op": "eq", "value": True}
+
+    # Home geo / city / district natural phrasing without explicit '= true/false'
+    if any(
+        h in low_pre
+        for h in (
+            "home geo",
+            "home location",
+            "home city",
+            "home district",
+            "home region",
+            "home area",
+        )
+    ):
+        if not re.search(r"\b(?:equals|is\s+equal\s+to|is\s+not\s+equal\s+to|is\s+one\s+of|is\s+none\s+of|is\s+missing|__qstr_)\b", low_pre):
+            if re.search(
+                r"\b(?:outside|not\s+in|not\s+from|not\s+the\s+same\s+as|away\s+from|different\s+from)\b",
+                low_pre,
+            ):
+                return {"fact": "txn.geo_is_home", "op": "eq", "value": False}
+            if re.search(
+                r"\b(?:same\s+as|matches|from\s+(?:the\s+|their\s+)?(?:customer'?s?\s+)?home|in\s+(?:the\s+|their\s+)?(?:customer'?s?\s+)?home|at\s+(?:the\s+|their\s+)?(?:customer'?s?\s+)?home)\b",
+                low_pre,
+            ):
+                return {"fact": "txn.geo_is_home", "op": "eq", "value": True}
 
     # 1. Explicit operator patterns (excluding bare 'is' so boolean shorthands don't collide)
     for pat, op in _LEAF_OPERATOR_PATTERNS:

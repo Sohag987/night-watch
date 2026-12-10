@@ -6,6 +6,7 @@ import asyncio
 import copy
 import json
 import os
+import re
 import time
 from typing import Any
 
@@ -284,28 +285,51 @@ D. ALL 49 Historical Features (ONLY 6 have include_current=True; the other 43 EX
    15. f.dev_fail_30m: count failed LOGIN (success==false) by device_id, 30m [excludes current]
    16. f.dev_people_60m: distinct customer.id across {LOGIN, TRANSFER} by device_id, 60m [excludes current]
    17. f.devices_60m: distinct device_id on LOGIN by customer.id, 60m [excludes current]
-   18. f.failed_25m: count failed LOGIN by customer.id, 25m [excludes current]
-   19-22. f.failed_logins_20m, f.failed_logins_30m, f.failed_logins_45m, f.failed_logins_60m: count failed LOGIN by customer.id, 20/30/45/60m [excludes current]
-   23. f.last_memo: latest memo on earlier TRANSFER by account_id
-   24. f.last_out_memo: latest memo on earlier {TRANSFER, MFS_CASHOUT} by account_id
-   25. f.last_reset_method: latest method on earlier PASSWORD_RESET by customer.id
-   26. f.mins_since_device_change: minutes since latest DEVICE_CHANGE by customer.id
-   27. f.mins_since_fail: minutes since latest failed LOGIN by customer.id
-   28. f.mins_since_login: minutes since latest successful LOGIN by customer.id
-   29. f.mins_since_out: minutes since latest {TRANSFER, MFS_CASHOUT, CARD_TXN, BILL_PAY} by account_id
-   30. f.mins_since_reset: minutes since latest PASSWORD_RESET by customer.id
-   31. f.mins_since_sim_swap: minutes since latest SIM_SWAP by customer.id
-   32. f.new_device: latest new_device_id on earlier DEVICE_CHANGE by customer.id
-   33. f.out_cnt_60m: count money-out {TRANSFER, MFS_CASHOUT, CARD_TXN, BILL_PAY} by account_id, 60m [excludes current]
-   34-38. f.out_count_10m, f.out_count_15m, f.out_count_20m, f.out_count_25m, f.out_count_30m: count money-out by account_id, 10/15/20/25/30m [excludes current]
-   39. f.out_new_sum_90m: sum amount on TRANSFER where counterparty.first_seen is null by account_id, 90m [excludes current]
-   40. f.out_sum_30m_inc: sum amount on money-out by account_id, 30m [INCLUDES current]
-   41-44. f.out_sum_15m, f.out_sum_30m, f.out_sum_60m, f.out_sum_90m: sum amount on money-out by account_id, 15/30/60/90m [excludes current]
-   45. f.payers_60m: distinct account_id on TRANSFER by counterparty.account_id, 60m [excludes current]
-   46. f.senders_15m: distinct account_id on TRANSFER by counterparty.account_id, 15m [INCLUDES current]
-   47. f.senders_to_cp_60m: distinct account_id on TRANSFER by counterparty.account_id, 60m [INCLUDES current]
-   48. f.small_card_10m: count CARD_TXN with amount <= 100 by card_id, 10m [excludes current]
-   49. f.tr_max_60m: max amount on TRANSFER by account_id, 60m [excludes current]
+   18. f.failed_25m: count failed LOGIN by customer.id, 25m, empty=0 [excludes current]
+   19. f.failed_logins_20m: count failed LOGIN by customer.id, 20m, empty=0 [excludes current]
+   20. f.failed_logins_30m: count failed LOGIN by customer.id, 30m, empty=0 [excludes current]
+   21. f.failed_logins_45m: count failed LOGIN by customer.id, 45m, empty=0 [excludes current]
+   22. f.failed_logins_60m: count failed LOGIN by customer.id, 60m, empty=0 [excludes current]
+   23. f.last_memo: latest memo on earlier TRANSFER by account_id, empty=null [excludes current]
+   24. f.last_out_memo: latest memo on earlier {TRANSFER, MFS_CASHOUT} by account_id, empty=null [excludes current]
+   25. f.last_reset_method: latest method on earlier PASSWORD_RESET by customer.id, empty=null [excludes current]
+   26. f.mins_since_device_change: minutes since latest DEVICE_CHANGE by customer.id, empty=null [excludes current]
+   27. f.mins_since_fail: minutes since latest failed LOGIN by customer.id, empty=null [excludes current]
+   28. f.mins_since_login: minutes since latest successful LOGIN by customer.id, empty=null [excludes current]
+   29. f.mins_since_out: minutes since latest {TRANSFER, MFS_CASHOUT, CARD_TXN, BILL_PAY} by account_id, empty=null [excludes current]
+   30. f.mins_since_reset: minutes since latest PASSWORD_RESET by customer.id, empty=null [excludes current]
+   31. f.mins_since_sim_swap: minutes since latest SIM_SWAP by customer.id, empty=null [excludes current]
+   32. f.new_device: latest new_device_id on earlier DEVICE_CHANGE by customer.id, empty=null [excludes current]
+   33. f.out_cnt_60m: count money-out {TRANSFER, MFS_CASHOUT, CARD_TXN, BILL_PAY} by account_id, 60m, empty=0 [excludes current]
+   34. f.out_count_10m: count money-out by account_id, 10m, empty=0 [excludes current]
+   35. f.out_count_15m: count money-out by account_id, 15m, empty=0 [excludes current]
+   36. f.out_count_20m: count money-out by account_id, 20m, empty=0 [excludes current]
+   37. f.out_count_25m: count money-out by account_id, 25m, empty=0 [excludes current]
+   38. f.out_count_30m: count money-out by account_id, 30m, empty=0 [excludes current]
+   39. f.out_new_sum_90m: sum amount on TRANSFER where counterparty.first_seen is null by account_id, 90m, empty=0 [excludes current]
+   40. f.out_sum_30m_inc: sum amount on money-out by account_id, 30m, empty=0 [INCLUDES current]
+   41. f.out_sum_15m: sum amount on money-out by account_id, 15m, empty=0 [excludes current]
+   42. f.out_sum_30m: sum amount on money-out by account_id, 30m, empty=0 [excludes current]
+   43. f.out_sum_60m: sum amount on money-out by account_id, 60m, empty=0 [excludes current]
+   44. f.out_sum_90m: sum amount on money-out by account_id, 90m, empty=0 [excludes current]
+   45. f.payers_60m: distinct account_id on TRANSFER by counterparty.account_id, 60m, empty=0 [excludes current]
+   46. f.senders_15m: distinct account_id on TRANSFER by counterparty.account_id, 15m, empty=0 [INCLUDES current]
+   47. f.senders_to_cp_60m: distinct account_id on TRANSFER by counterparty.account_id, 60m, empty=0 [INCLUDES current]
+   48. f.small_card_10m: count CARD_TXN with amount <= 100 by card_id, 10m, empty=0 [excludes current]
+   49. f.tr_max_60m: max amount on TRANSFER by account_id, 60m, empty=null [excludes current]
+
+E. Natural Desk Phrase Mappings (§1.7):
+   - "from the customer's home city/district" / "same as home geo" -> txn.geo_is_home eq true; "outside their home city" -> txn.geo_is_home eq false
+   - "percentage of the customer's average monthly outgoing amount" -> txn.amount_pct_of_monthly_avg
+   - "hour of the day in Dhaka" / "Dhaka clock hour" -> txn.hour
+   - "available balance before this event" / "what the customer could still spend" -> account.balance
+   - "confirmed as a fraudster by the bank's analysts" -> counterparty.confirmed_fraud eq true
+   - "days ago the customer first paid this payee" -> counterparty.first_seen_days
+   - "full minutes since the customer last added this payee as a beneficiary" -> counterparty.mins_since_beneficiary_add
+   - "aged 60 or more" -> event.customer.age_band eq "60+"; "aged 18 to 25" -> "18-25"
+   - "elderly customer" -> event.customer.segment eq "ELDERLY"; "expat family" -> "EXPAT_FAMILY"
+   - "sent by RTGS/NPSB/BEFTN/internal transfer" -> event.rail eq "RTGS"|"NPSB"|"BEFTN"|"INTERNAL"
+   - "online card payment" -> event.entry_mode eq "ONLINE"; "point of sale" / "POS" -> event.entry_mode eq "POS"
 
 3. UNKNOWN FEATURES & OUTCOMES (§1.7)
 - CRITICAL: If a rule mentions ANY concept or window NOT in the 49 features above (e.g. "risk score" or "outgoing payments in the 5 minutes before this one"), NEVER approximate with a nearby feature! Emit "fact": "unknown.<snake_case_name>".
@@ -374,12 +398,12 @@ def _get_gemini_models() -> list[str]:
     """Return deduplicated cascade of Gemini models to try."""
     models: list[str] = []
     seen: set[str] = set()
-    primary = (os.getenv("GEMINI_MODEL") or "gemini-2.5-flash").strip()
+    primary = (os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
     if primary:
         seen.add(primary)
         models.append(primary)
     fallbacks_raw = os.getenv(
-        "GEMINI_FALLBACK_MODELS", "gemini-2.5-flash-lite,gemini-2.0-flash"
+        "GEMINI_FALLBACK_MODELS", "gemini-2.5-flash-lite"
     )
     for part in fallbacks_raw.split(","):
         m = part.strip()
@@ -387,6 +411,15 @@ def _get_gemini_models() -> list[str]:
             seen.add(m)
             models.append(m)
     return models
+
+
+def _strip_markdown_fences(raw_text: str) -> str:
+    """Strip optional ```json ... ``` markdown code fences around LLM JSON output."""
+    cleaned = raw_text.strip()
+    m = re.match(r"^```(?:json)?\s*(.*?)\s*```$", cleaned, flags=re.IGNORECASE | re.DOTALL)
+    if m:
+        return m.group(1).strip()
+    return cleaned
 
 
 async def _call_gemini_batch(
@@ -413,7 +446,9 @@ async def _call_gemini_batch(
                 "temperature": 0.0,
                 "responseMimeType": "application/json",
             }
-            if model.startswith("gemini-2.5"):
+            if model.startswith("gemini-3"):
+                gen_cfg["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
+            elif model.startswith("gemini-2.5"):
                 gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
 
             req_body = {
@@ -443,7 +478,9 @@ async def _call_gemini_batch(
                     json=req_body,
                     timeout=timeout_sec,
                 )
-            except (httpx.TimeoutException, httpx.HTTPError):
+            except asyncio.CancelledError:
+                raise
+            except Exception:
                 continue
 
             if resp.status_code in RETRYABLE_HTTP_STATUSES:
@@ -454,7 +491,7 @@ async def _call_gemini_batch(
             try:
                 resp_json = resp.json()
                 text_out = resp_json["candidates"][0]["content"]["parts"][0]["text"]
-                parsed = json.loads(text_out)
+                parsed = json.loads(_strip_markdown_fences(text_out))
             except (KeyError, IndexError, TypeError, ValueError):
                 continue
 
@@ -683,3 +720,74 @@ async def compile_ruleset(ruleset: dict[str, Any]) -> dict[str, Any]:
         },
         "rules": compiled_rules,
     }
+
+
+async def compile_ruleset_live_diagnostic(
+    ruleset: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """Compile a ruleset bypassing cache and report per-rule source ('gemini' or 'deterministic_fallback')."""
+    api_keys = _get_gemini_api_keys()
+    models = _get_gemini_models()
+    raw_rules = ruleset["rules"]
+    batch = [
+        (r["id"], r["text"])
+        for r in raw_rules
+        if r.get("enabled") is True and type(r.get("text")) is str
+    ]
+    gemini_results = (
+        await _call_gemini_batch(batch, api_keys, models) if api_keys and batch else {}
+    )
+
+    compiled_rules: list[dict[str, Any]] = []
+    sources: dict[str, str] = {}
+    for r in raw_rules:
+        rid = r["id"]
+        if r.get("enabled") is False:
+            sources[rid] = "skipped_disabled"
+            compiled_rules.append(
+                {
+                    "id": rid,
+                    "priority": r["priority"],
+                    "enabled": False,
+                    "when": {"all": []},
+                    "then": {"decision": "APPROVE", "reason": "NONE", "freeze": False},
+                    "stop": False,
+                }
+            )
+            continue
+
+        core: dict[str, Any] | None = None
+        if rid in gemini_results:
+            try:
+                v_gem = validate_compiled_rule(gemini_results[rid], strict_reasons=True)
+                core = {
+                    "when": v_gem["when"],
+                    "then": v_gem["then"],
+                    "stop": v_gem["stop"],
+                }
+                sources[rid] = "gemini"
+            except CompilationError:
+                core = None
+
+        if core is None:
+            core = _compile_single_fallback(rid, r["text"])
+            sources[rid] = "deterministic_fallback"
+
+        compiled_rules.append(
+            {
+                "id": rid,
+                "priority": r["priority"],
+                "enabled": True,
+                **core,
+            }
+        )
+
+    return (
+        {
+            "version": ruleset.get("version", ""),
+            "default": dict(ruleset["default"]),
+            "rules": compiled_rules,
+        },
+        sources,
+    )
+

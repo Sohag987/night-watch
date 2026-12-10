@@ -622,7 +622,9 @@ async def test_rush_hour_30_concurrent_transfers_never_overdraw() -> None:
 
 
 @pytest.mark.asyncio
-async def test_compilation_failed_on_session_start_and_rules_update() -> None:
+async def test_compilation_failed_on_session_start_and_rules_update(monkeypatch) -> None:
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEYS", raising=False)
     uncompilable_rules = {
         "version": "v-bad",
         "default": {"decision": "HOLD", "reason": "FALLBACK_REVIEW"},

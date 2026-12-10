@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import logging
 from typing import Any
 
 from app.bank import SessionState, execute_event, make_ack_body
 from app.rule_compiler import CompilationError, VALID_DECISIONS, compile_ruleset
+
+logger = logging.getLogger("night_watch.sequencer")
 
 
 def strict_json_equal(a: Any, b: Any) -> bool:
@@ -176,7 +179,23 @@ class NightWatchSequencer:
         while session.next_expected_seq in session.buffered:
             cur_seq = session.next_expected_seq
             ev, fut = session.buffered.pop(cur_seq)
-            status, body = await execute_event(session, ev)
+            try:
+                status, body = await execute_event(session, ev)
+            except asyncio.CancelledError:
+                if not fut.done():
+                    fut.cancel()
+                raise
+            except Exception as exc:
+                logger.exception(
+                    "Unexpected error executing seq=%s in session=%s",
+                    cur_seq,
+                    session.session_id,
+                )
+                session.next_expected_seq += 1
+                if not fut.done():
+                    fut.set_exception(exc)
+                    fut.exception()
+                continue
             session.completed[cur_seq] = (ev, status, copy.deepcopy(body))
             session.events_by_seq[cur_seq] = ev
             session.next_expected_seq += 1
@@ -190,18 +209,25 @@ class NightWatchSequencer:
         async def _on_gap_timeout() -> None:
             try:
                 await asyncio.sleep(delay_seconds)
+                async with session.lock:
+                    current_task = asyncio.current_task()
+                    if session.gap_timer is current_task:
+                        session.gap_timer = None
+                    if (
+                        not session.buffered
+                        or session.next_expected_seq != expected_seq
+                    ):
+                        return
+                    session.next_expected_seq = min(session.buffered.keys())
+                    await self._drain_contiguous(session)
+                    if session.buffered and session.gap_timer is None:
+                        self._schedule_gap_timer(session)
             except asyncio.CancelledError:
-                return
-
-            async with session.lock:
-                current_task = asyncio.current_task()
-                if session.gap_timer is current_task:
-                    session.gap_timer = None
-                if not session.buffered or session.next_expected_seq != expected_seq:
-                    return
-                session.next_expected_seq = min(session.buffered.keys())
-                await self._drain_contiguous(session)
-                if session.buffered and session.gap_timer is None:
-                    self._schedule_gap_timer(session)
+                raise
+            except Exception:
+                logger.exception(
+                    "Unhandled exception in gap timer for session=%s",
+                    session.session_id,
+                )
 
         session.gap_timer = asyncio.create_task(_on_gap_timeout())
