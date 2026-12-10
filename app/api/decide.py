@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
@@ -11,7 +12,7 @@ from pydantic import ValidationError
 from app.errors import BadRequestError, UnprocessableEventError
 from app.ingest.gap_timer import GapTimer
 from app.ingest.sequencer import Sequencer
-from app.pipeline.pipeline import run_pipeline, start_session
+from app.pipeline.pipeline import run_pipeline, start_session, update_rules
 from app.schemas.envelope import Envelope
 from app.schemas.response import DecisionResponse
 from app.state.registry import SessionRegistry, registry as default_registry
@@ -45,6 +46,12 @@ def _gap_timer_for(session_id: str) -> GapTimer:
     return _gap_timers[session_id]
 
 
+def reset_ingest_state() -> None:
+    """Drop the per-session sequencers and gap timers."""
+    _sequencers.clear()
+    _gap_timers.clear()
+
+
 def _parse_envelope(raw: Any) -> Envelope:
     """Validate the raw request body into an Envelope."""
     if isinstance(raw, Envelope):
@@ -61,6 +68,8 @@ def _process(session: Session, envelope: Envelope) -> DecisionResponse:
     """Run one event through the pipeline for its session."""
     if envelope.type == "SESSION_START":
         return start_session(session, envelope)
+    if envelope.type == "RULES_UPDATE":
+        return update_rules(session, envelope)
     return run_pipeline(session, envelope)
 
 
@@ -79,8 +88,19 @@ def decide(
     with lock:
         cached = session.responses.get(envelope.seq)
         if cached is not None and envelope.seq in session.payloads:
-            cached.duplicate = True
-            return cached
+            from app.ingest.dedup import fingerprint
+
+            stored = session.payloads[envelope.seq]
+            if stored != fingerprint(envelope.payload or {}):
+                raise UnprocessableEventError(
+                    f"seq {envelope.seq} was already processed with a different payload"
+                )
+            return cached.model_copy(update={"duplicate": True})
+
+        if not session.started and envelope.type != "SESSION_START":
+            raise UnprocessableEventError(
+                "Session has not started; a SESSION_START event must come first"
+            )
 
         ready, accepted = sequencer.offer(envelope.seq, envelope, time.monotonic())
         if not accepted:
@@ -94,25 +114,27 @@ def decide(
 
         response: DecisionResponse | None = None
         for pending in ready:
-            response = _process(session, pending.envelope)
+            processed = _process(session, pending.envelope)
+            # A request may release several buffered events at once. The
+            # caller asked about one seq, so answer with that seq's response.
+            if processed.seq == envelope.seq:
+                response = processed
 
         if response is None:
-            response = DecisionResponse(
-                session_id=envelope.session_id,
-                seq=envelope.seq,
-                decision="ALLOW",
-                reason_codes=["DEFERRED"],
-                facts={},
-                explanation="Event is held until the missing sequence number arrives.",
-                timestamp=session_started_timestamp(session),
-                deferred=True,
-            )
+            if ready:
+                # The request released other events; theirs are stored, and
+                # this seq was processed as part of the same drain.
+                response = session.responses.get(envelope.seq)
+            else:
+                response = DecisionResponse(
+                    session_id=envelope.session_id,
+                    seq=envelope.seq,
+                    decision="ACK",
+                    reason_codes=["DEFERRED"],
+                    facts={},
+                    explanation="Event is held until the missing sequence number arrives.",
+                    timestamp=datetime.now(timezone.utc),
+                    deferred=True,
+                )
 
         return response
-
-
-def session_started_timestamp(session: Session):
-    """A timestamp for a deferred response."""
-    from datetime import datetime, timezone
-
-    return datetime.now(timezone.utc)

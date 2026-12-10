@@ -8,7 +8,7 @@ import pytest
 
 from app.errors import UnprocessableEventError
 from app.pipeline.capacity import capacity_available, remaining_capacity
-from app.pipeline.pipeline import run_pipeline, start_session
+from app.pipeline.pipeline import run_pipeline, start_session, update_rules
 from app.pipeline.verdicts import derive_verdict
 from app.schemas.envelope import Envelope
 from app.state.ledger import Ledger
@@ -46,9 +46,15 @@ def test_step1_rejects_an_invalid_payload() -> None:
         run_pipeline(session, _envelope(1, "TRANSFER", {"account_id": "a1", "amount": -5}))
 
 
+def test_step1_rejects_an_unknown_event_type() -> None:
+    session = _started_session()
+    with pytest.raises(UnprocessableEventError):
+        run_pipeline(session, _envelope(1, "NOT_A_REAL_TYPE", {"account_id": "a1"}))
+
+
 def test_step5_evaluates_rules_in_priority_order() -> None:
     rules = [
-        {"id": "low", "priority": 50, "when": "if amount is greater than 1 then ALLOW"},
+        {"id": "low", "priority": 50, "when": "if amount is greater than 1 then APPROVE"},
         {"id": "high", "priority": 10, "when": "if amount is greater than 100 then HOLD"},
     ]
     session = _started_session(rules)
@@ -57,15 +63,15 @@ def test_step5_evaluates_rules_in_priority_order() -> None:
     assert response.rule_id == "high"
 
 
-def test_step5_allows_when_no_rule_matches() -> None:
+def test_step5_approves_when_no_rule_matches() -> None:
     rules = [{"id": "r1", "priority": 10, "when": "if amount is greater than 100000 then HOLD"}]
     session = _started_session(rules)
     response = run_pipeline(session, _envelope(1, "TRANSFER", {"account_id": "a1", "amount": 50}))
-    assert response.decision == "ALLOW"
+    assert response.decision == "APPROVE"
     assert response.rule_id is None
 
 
-def test_step6_debits_on_allow() -> None:
+def test_step6_debits_on_approve() -> None:
     session = _started_session()
     run_pipeline(session, _envelope(1, "TRANSFER", {"account_id": "a1", "amount": 500}))
     assert session.ledger.get("a1").balance == 99500.0
@@ -80,12 +86,63 @@ def test_step6_holds_instead_of_debiting() -> None:
     assert account.held_amount == 500.0
 
 
+def test_step6_declining_freezes_the_account() -> None:
+    rules = [
+        {"id": "r1", "priority": 10, "when": "if amount is greater than 100 then DECLINE"}
+    ]
+    session = _started_session(rules)
+    run_pipeline(session, _envelope(1, "TRANSFER", {"account_id": "a1", "amount": 500}))
+    assert session.ledger.get("a1").frozen is True
+
+
 def test_step7_explains_the_decision() -> None:
     rules = [{"id": "r1", "priority": 10, "when": "if amount is greater than 100 then HOLD"}]
     session = _started_session(rules)
     response = run_pipeline(session, _envelope(1, "TRANSFER", {"account_id": "a1", "amount": 500}))
     assert "r1" in response.explanation
     assert response.analyst_verdict is not None
+
+
+def test_a_hold_reports_the_available_balance() -> None:
+    rules = [{"id": "r1", "priority": 10, "when": "if amount is greater than 100 then HOLD"}]
+    session = _started_session(rules)
+    response = run_pipeline(session, _envelope(1, "TRANSFER", {"account_id": "a1", "amount": 500}))
+    assert response.balance_after == 99500.0
+
+
+def test_an_event_that_carries_no_decision_is_acknowledged() -> None:
+    session = _started_session()
+    response = run_pipeline(session, _envelope(1, "LOGIN", {"success": False}))
+    assert response.decision == "ACK"
+    assert response.reason_codes == ["NONE"]
+
+
+def test_a_rules_update_replaces_the_ruleset() -> None:
+    session = _started_session()
+    update_rules(
+        session,
+        _envelope(
+            1,
+            "RULES_UPDATE",
+            {
+                "rules": {
+                    "version": "R-2",
+                    "rules": [
+                        {
+                            "id": "r-new",
+                            "priority": 10,
+                            "text": "if amount is greater than 100 then HOLD",
+                        }
+                    ],
+                }
+            },
+        ),
+    )
+    assert [rule.rule_id for rule in session.rules] == ["r-new"]
+
+    response = run_pipeline(session, _envelope(2, "TRANSFER", {"account_id": "a1", "amount": 500}))
+    assert response.decision == "HOLD"
+    assert response.rule_id == "r-new"
 
 
 def test_hold_respects_account_balance() -> None:
@@ -97,9 +154,11 @@ def test_hold_respects_account_balance() -> None:
 
 
 def test_hold_respects_hourly_capacity() -> None:
-    ledger = Ledger(hold_capacity_per_hour=1000.0)
+    """The capacity counts holds per hour, not Taka."""
+    ledger = Ledger(hold_capacity_per_hour=2)
     ledger.add_account("a1", balance=10000.0)
     moment = datetime(2024, 3, 15, 20, 0, tzinfo=DHAKA)
+    assert ledger.hold("a1", 600.0, moment) is True
     assert ledger.hold("a1", 600.0, moment) is True
     assert ledger.hold("a1", 600.0, moment) is False
 

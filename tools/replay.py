@@ -25,14 +25,25 @@ def load_night(path: Path) -> dict:
 
 
 def post_event(url: str, session_id: str, event: dict) -> dict:
-    """Post one event and return the decoded response."""
+    """Post one event and return the decoded response.
+
+    The event's fields are sent at the top level of the body, which is the
+    format the grader uses. A nested `payload` is unwrapped into it.
+    """
     body = {
         "session_id": session_id,
         "seq": event["seq"],
         "type": event["type"],
         "ts": event["ts"],
-        "payload": event.get("payload", {}),
     }
+    for key, value in event.items():
+        if key in ("session_id", "seq", "type", "ts"):
+            continue
+        if key == "payload" and isinstance(value, dict):
+            body.update(value)
+        else:
+            body[key] = value
+
     request = Request(
         f"{url.rstrip('/')}/decide",
         data=json.dumps(body).encode("utf-8"),

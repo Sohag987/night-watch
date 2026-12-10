@@ -28,11 +28,14 @@ def is_weekend(moment: datetime) -> bool:
     return dhaka_day_of_week(moment) in (4, 5)
 
 
-def counterparty_is_new(payee_id: str | None, history: History) -> bool:
-    """True when the payee has never been seen before in this session."""
-    if not payee_id:
+def counterparty_is_new(counterparty_id: str | None, history: History) -> bool:
+    """True when the counterparty has never been seen before in this session.
+
+    A missing counterparty counts as new: nothing proves it is known.
+    """
+    if not counterparty_id:
         return True
-    return not history.seen("payee", payee_id)
+    return not history.seen("payee", counterparty_id)
 
 
 def amount_pct_of_monthly_avg(amount: float | None, monthly_avg: float | None) -> float | None:
@@ -50,10 +53,12 @@ def build_builtin_facts(
 ) -> dict[str, Any]:
     """Compute every built-in fact for the current event."""
     amount = payload.get("amount")
+    counterparty = payload.get("counterparty") or {}
+    counterparty_id = counterparty.get("account_id") or payload.get("payee_id")
     return {
         "txn.hour": dhaka_hour(moment),
         "txn.dow": dhaka_day_of_week(moment),
         "txn.is_weekend": is_weekend(moment),
-        "counterparty.is_new": counterparty_is_new(payload.get("payee_id"), history),
+        "counterparty.is_new": counterparty_is_new(counterparty_id, history),
         "txn.amount_pct_of_monthly_avg": amount_pct_of_monthly_avg(amount, monthly_avg),
     }

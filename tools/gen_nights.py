@@ -25,7 +25,7 @@ def make_rules() -> list[dict]:
     return [
         {"id": "large_amount", "priority": 10, "when": "if amount is greater than 50000 then HOLD"},
         {"id": "new_payee", "priority": 20, "when": "if the payee is new then HOLD"},
-        {"id": "night_block", "priority": 5, "when": "if txn.hour is greater than 23 then BLOCK"},
+        {"id": "night_block", "priority": 5, "when": "if txn.hour is greater than 23 then DECLINE"},
     ]
 
 

@@ -60,6 +60,8 @@ class Session:
         payload: dict[str, Any],
     ) -> HistoryEntry:
         """Add an event to the history and its indexes."""
+        counterparty = payload.get("counterparty") or {}
+        customer = payload.get("customer") or {}
         entry = HistoryEntry(
             ts=ts,
             type=event_type,
@@ -67,8 +69,12 @@ class Session:
             amount=float(payload.get("amount") or 0.0),
             card_id=payload.get("card_id"),
             device_id=payload.get("device_id"),
-            payee_id=payload.get("payee_id"),
+            payee_id=counterparty.get("account_id") or payload.get("payee_id"),
             merchant_id=payload.get("merchant_id"),
+            customer_id=customer.get("id") or payload.get("customer_id"),
+            geo=payload.get("geo"),
+            success=payload.get("success"),
+            new_number=payload.get("new_number"),
             payload=dict(payload),
         )
         self.history.record(entry)

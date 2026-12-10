@@ -8,15 +8,20 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 
-class Decision(BaseModel):
-    """The verdict for one event."""
+class Decision:
+    """The canonical decision values.
 
-    ALLOW = "ALLOW"
+    `APPROVE` lets the money move, `HOLD` places it against the account for an
+    analyst, and `DECLINE` stops it. `ACK` means the event carried no money
+    decision at all.
+    """
+
+    APPROVE = "APPROVE"
     HOLD = "HOLD"
-    BLOCK = "BLOCK"
+    DECLINE = "DECLINE"
+    ACK = "ACK"
 
-    #: Canonical decision values.
-    VALUES = (ALLOW, HOLD, BLOCK)
+    VALUES = (APPROVE, HOLD, DECLINE, ACK)
 
 
 class Facts(BaseModel):
@@ -37,11 +42,14 @@ class DecisionResponse(BaseModel):
     seq: int
     decision: str
     reason_codes: list[str] = Field(default_factory=list)
+    matched_rules: list[str] = Field(default_factory=list)
+    actions: list[str] = Field(default_factory=list)
     facts: dict[str, Any] = Field(default_factory=dict)
     explanation: str = ""
     rule_id: str | None = None
     amount: float | None = None
     account_id: str | None = None
+    balance_after: float | None = None
     timestamp: datetime
     duplicate: bool = False
     deferred: bool = False

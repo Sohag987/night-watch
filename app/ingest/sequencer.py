@@ -28,6 +28,8 @@ class Sequencer:
     pending: dict[int, PendingEvent] = field(default_factory=dict)
     #: Sequence numbers that were given up on because of a gap.
     skipped: set[int] = field(default_factory=set)
+    #: True once the first event has been released.
+    released: bool = False
 
     def offer(self, seq: int, envelope: Any, received_at: float) -> tuple[list[PendingEvent], bool]:
         """Offer an event to the sequencer.
@@ -35,6 +37,10 @@ class Sequencer:
         Returns the list of events ready to process (in seq order) and a flag
         saying whether the offered event was accepted.
         """
+        if not self.pending and not self.released and seq > self.next_seq:
+            # The night starts at its first seq, not at zero.
+            self.next_seq = seq
+
         if seq < self.next_seq:
             return [], False
 
@@ -42,6 +48,7 @@ class Sequencer:
             ready = [PendingEvent(seq=seq, envelope=envelope, received_at=received_at)]
             self.next_seq += 1
             ready.extend(self._drain_pending())
+            self.released = True
             return ready, True
 
         self.pending[seq] = PendingEvent(seq=seq, envelope=envelope, received_at=received_at)

@@ -10,7 +10,7 @@ from typing import Any
 class Condition:
     """Base class for every node that can appear in a condition."""
 
-    kind: str = "condition"
+    kind: str = field(default="condition", init=False)
 
 
 @dataclass(frozen=True)
@@ -19,8 +19,12 @@ class Comparison(Condition):
 
     left: str
     op: str
-    right: Any
-    kind: str = "comparison"
+    right: Any = None
+
+    @property
+    def kind(self) -> str:
+        """The node kind."""
+        return "comparison"
 
 
 @dataclass(frozen=True)
@@ -28,7 +32,11 @@ class AllOf(Condition):
     """Every child condition must hold."""
 
     children: tuple[Condition, ...] = field(default_factory=tuple)
-    kind: str = "all"
+
+    @property
+    def kind(self) -> str:
+        """The node kind."""
+        return "all"
 
 
 @dataclass(frozen=True)
@@ -36,7 +44,11 @@ class AnyOf(Condition):
     """At least one child condition must hold."""
 
     children: tuple[Condition, ...] = field(default_factory=tuple)
-    kind: str = "any"
+
+    @property
+    def kind(self) -> str:
+        """The node kind."""
+        return "any"
 
 
 @dataclass(frozen=True)
@@ -44,7 +56,11 @@ class Not(Condition):
     """The child condition must not hold."""
 
     child: Condition | None = None
-    kind: str = "not"
+
+    @property
+    def kind(self) -> str:
+        """The node kind."""
+        return "not"
 
 
 @dataclass(frozen=True)
@@ -65,6 +81,8 @@ class CompiledRule:
     condition: Condition | None
     then: Then
     source_text: str = ""
+    #: Side effects the rule asks for, such as `FREEZE_ACCOUNT`.
+    actions: tuple[str, ...] = ()
 
     def describe(self) -> str:
         """A short human-readable rendering, used in explanations."""

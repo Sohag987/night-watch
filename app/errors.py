@@ -60,3 +60,17 @@ class RuleTranslationError(NightWatchError):
 
     status_code = 422
     code = "RULE_TRANSLATION_FAILED"
+
+
+class LLMUnavailableError(NightWatchError):
+    """503 — the LLM could not be reached."""
+
+    status_code = 503
+    code = "LLM_UNAVAILABLE"
+
+
+class LLMResponseError(NightWatchError):
+    """502 — the LLM answered with something unusable."""
+
+    status_code = 502
+    code = "LLM_INVALID_RESPONSE"

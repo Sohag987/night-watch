@@ -84,7 +84,12 @@ class Ledger:
     # -- holds ---------------------------------------------------------------
 
     def hold(self, account_id: str, amount: float, moment: datetime) -> bool:
-        """Place a hold; False when funds or hourly capacity are short."""
+        """Place a hold; False when funds or hourly capacity are short.
+
+        The capacity is a count of holds per Dhaka hour, not a Taka amount: a
+        night may hold at most `hold_capacity_per_hour` transactions in an
+        hour, and the analyst queue behind them is what runs out.
+        """
         state = self.accounts.get(account_id)
         if state is None or state.frozen:
             return False
@@ -92,10 +97,10 @@ class Ledger:
             return False
         hour = self._dhaka_hour(moment)
         used = self.holds_per_hour.get(hour, 0.0)
-        if used + amount > self.hold_capacity_per_hour:
+        if used + 1 > self.hold_capacity_per_hour:
             return False
         state.held_amount = round(state.held_amount + amount, 6)
-        self.holds_per_hour[hour] = round(used + amount, 6)
+        self.holds_per_hour[hour] = round(used + 1, 6)
         return True
 
     def release(self, account_id: str, amount: float, moment: datetime) -> None:
@@ -106,10 +111,10 @@ class Ledger:
         state.held_amount = round(max(0.0, state.held_amount - amount), 6)
         hour = self._dhaka_hour(moment)
         used = self.holds_per_hour.get(hour, 0.0)
-        self.holds_per_hour[hour] = round(max(0.0, used - amount), 6)
+        self.holds_per_hour[hour] = round(max(0.0, used - 1), 6)
 
     def hold_capacity_used(self, moment: datetime) -> float:
-        """How much of this hour's hold capacity is used."""
+        """How many holds this hour has used."""
         return self.holds_per_hour.get(self._dhaka_hour(moment), 0.0)
 
     def freeze(self, account_id: str) -> None:

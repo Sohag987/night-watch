@@ -1,4 +1,4 @@
-"""Indexes of past events, by account, card, device and payee."""
+"""Indexes of past events, by account, card, device, payee and customer."""
 
 from __future__ import annotations
 
@@ -19,6 +19,10 @@ class HistoryEntry:
     device_id: str | None = None
     payee_id: str | None = None
     merchant_id: str | None = None
+    customer_id: str | None = None
+    geo: str | None = None
+    success: bool | None = None
+    new_number: str | None = None
     payload: dict[str, Any] = field(default_factory=dict)
 
 
@@ -31,6 +35,7 @@ class History:
         self.by_card: dict[str, list[HistoryEntry]] = {}
         self.by_device: dict[str, list[HistoryEntry]] = {}
         self.by_payee: dict[str, list[HistoryEntry]] = {}
+        self.by_customer: dict[str, list[HistoryEntry]] = {}
 
     def record(self, entry: HistoryEntry) -> None:
         """Append an event to the history and all applicable indexes."""
@@ -39,6 +44,7 @@ class History:
         self._index(self.by_card, entry.card_id, entry)
         self._index(self.by_device, entry.device_id, entry)
         self._index(self.by_payee, entry.payee_id, entry)
+        self._index(self.by_customer, entry.customer_id, entry)
 
     @staticmethod
     def _index(index: dict[str, list[HistoryEntry]], key: str | None, entry: HistoryEntry) -> None:
@@ -51,6 +57,12 @@ class History:
         if not account_id:
             return []
         return list(self.by_account.get(account_id, []))
+
+    def customer_entries(self, customer_id: str | None) -> list[HistoryEntry]:
+        """Every event recorded against `customer_id`."""
+        if not customer_id:
+            return []
+        return list(self.by_customer.get(customer_id, []))
 
     def card_entries(self, card_id: str | None) -> list[HistoryEntry]:
         return list(self.by_card.get(card_id, [])) if card_id else []
@@ -68,6 +80,7 @@ class History:
             "card": self.by_card,
             "device": self.by_device,
             "payee": self.by_payee,
+            "customer": self.by_customer,
         }.get(index_name, {})
         if not key:
             return False
@@ -75,3 +88,45 @@ class History:
 
     def all_entries(self) -> Iterable[HistoryEntry]:
         return iter(self.entries)
+
+    # -- derived lookups -----------------------------------------------------
+
+    def latest_sim_swap(self, customer_id: str | None) -> HistoryEntry | None:
+        """The most recent SIM swap recorded for `customer_id`."""
+        if not customer_id:
+            return None
+        swaps = [
+            entry
+            for entry in self.by_customer.get(customer_id, [])
+            if entry.type == "SIM_SWAP"
+        ]
+        if not swaps:
+            return None
+        return max(swaps, key=lambda entry: entry.ts)
+
+    def minutes_since_sim_swap(
+        self, customer_id: str | None, now: datetime
+    ) -> float | None:
+        """Minutes since the customer's latest SIM swap; None when never."""
+        swap = self.latest_sim_swap(customer_id)
+        if swap is None:
+            return None
+        return round((now - swap.ts).total_seconds() / 60.0, 4)
+
+    def count_in_window(
+        self,
+        entries: Iterable[HistoryEntry],
+        now: datetime,
+        minutes: float,
+        event_types: tuple[str, ...] = (),
+    ) -> int:
+        """Count entries inside the last `minutes`, optionally by event type."""
+        from app.features.windows import in_window
+
+        total = 0
+        for entry in entries:
+            if event_types and entry.type not in event_types:
+                continue
+            if in_window(entry.ts, now, minutes):
+                total += 1
+        return total

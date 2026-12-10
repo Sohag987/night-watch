@@ -1,4 +1,9 @@
-"""Hold capacity per Dhaka hour."""
+"""Hold capacity per Dhaka hour.
+
+The capacity is a *count* of holds, not a Taka amount: an analyst queue can
+only take so many transactions an hour, and a night that holds more than the
+capacity must let the rest through.
+"""
 
 from __future__ import annotations
 
@@ -16,13 +21,16 @@ def dhaka_hour(moment: datetime) -> int:
 
 def capacity_available(
     used: float,
-    amount: float,
+    amount: float = 1.0,
     capacity: float = DEFAULT_HOLD_CAPACITY,
 ) -> bool:
-    """True when `amount` still fits in the remaining hourly capacity."""
+    """True when another hold still fits in this hour's capacity.
+
+    `amount` is the size of the hold being placed; it defaults to one hold.
+    """
     return used + amount <= capacity
 
 
 def remaining_capacity(used: float, capacity: float = DEFAULT_HOLD_CAPACITY) -> float:
-    """How much of the hourly capacity is still free."""
+    """How many more holds this hour can take."""
     return round(max(0.0, capacity - used), 6)

@@ -7,8 +7,6 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app.main import app
-
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
@@ -47,12 +45,15 @@ def test_replay_sample_night_matches_expected(client: TestClient) -> None:
 
 def test_replay_is_deterministic(client: TestClient) -> None:
     """Replaying the same night twice gives the same decisions."""
+    from app.api.decide import reset_ingest_state
+
     night = _load("sample_night.json")
     decisions = []
     for _ in range(2):
         from app.state.registry import registry
 
         registry.clear()
+        reset_ingest_state()
         run = []
         for event in night["events"]:
             payload = {

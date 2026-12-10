@@ -18,14 +18,9 @@
               "when": "if amount is greater than 50000 and the payee is new then HOLD"
             },
             {
-              "id": "weekend_night",
+              "id": "late_night",
               "priority": 20,
-              "when": "if txn.hour is greater than 22 then BLOCK"
-            },
-            {
-              "id": "frozen_account",
-              "priority": 5,
-              "when": "if account is frozen then BLOCK"
+              "when": "if txn.hour is greater than 22 then DECLINE"
             }
           ]
         }
