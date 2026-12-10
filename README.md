@@ -4,6 +4,8 @@
 
 Night Watch processes events within an in-memory night session, applies configurable fraud rules, and returns a decision with the relevant facts and account balance. It is built for the BYTE CITY AI Hackathon Mission 01 API challenge.
 
+**Team:** Ctrl-Z Warriors · **Team reference:** `RCF27-HACK-06P21H`
+
 **Live API:** [night-watch-w83t.onrender.com](https://night-watch-w83t.onrender.com) · [Health check](https://night-watch-w83t.onrender.com/health) · [Interactive API docs](https://night-watch-w83t.onrender.com/docs)
 
 ## Features
@@ -180,6 +182,10 @@ For manual service setup, use:
 - Environment variable: `PYTHON_VERSION=3.11.11`
 
 Add `GEMINI_API_KEY` in Render's Environment settings if using Gemini. Public Git Repository services need manual deploys after repository changes; a Git-connected service can deploy automatically from its linked branch.
+
+## Demo Video
+
+Add the YouTube or Google Drive demo link here after recording.
 
 ## State and Runtime Notes
 
