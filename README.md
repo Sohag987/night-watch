@@ -100,15 +100,6 @@ python scripts/verify_api.py --base-url http://127.0.0.1:8000
    python scripts/verify_api.py --base-url https://<your-service>.onrender.com
    ```
 
-### Option B — Docker (`Dockerfile`)
-
-```bash
-docker build -t night-watch .
-docker run --rm -p 8000:8000 --env-file .env night-watch
-```
-
-The production `Dockerfile` uses `python:3.11-slim` and runs `exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1`.
-
 ---
 
 ## Tech Stack & Open-Source Credits

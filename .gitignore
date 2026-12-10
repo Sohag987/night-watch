@@ -1,8 +1,69 @@
+# Python bytecode and caches
 __pycache__/
 *.py[cod]
+*$py.class
+
+# Virtual environments
 .venv/
-/hack_env
+venv/
+ENV/
+env/
+/hack_env/
+
+# Environment and secret files
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Testing and coverage artifacts
 .pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+coverage.xml
+nosetests.xml
+
+# Static type checker and lint caches
+.mypy_cache/
+.pyre/
+.pytype/
+.ruff_cache/
+
+# Build and distribution artifacts
+build/
+dist/
+*.egg-info/
+*.egg
+sdist/
+wheels/
+
+# Editor and IDE settings
+.vscode/
+.idea/
+*.sublime-*
+*.code-workspace
+
+# OS-generated files
+.DS_Store
+Thumbs.db
+deskop.ini
+
+# Logs and temporary files
+*.log
+*.err
+*.tmp
+*.temp
+*.bak
+*.swp
+*~
+
+# Generated reports and documents
 *.pdf
+
+# Night Watch generated runtime data
 Night_Watch_Night_0.json
+data/
