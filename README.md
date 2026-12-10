@@ -1,122 +1,202 @@
-# Night Watch — Real-Time Fraud-Rule Engine API
+﻿# Night Watch
 
-**Byte City AI Hackathon — Mission 01**
+**A real-time fraud-rule engine API for banking and MFS events.**
 
-Night Watch is a deterministic, single-worker asynchronous fraud-decision engine that processes high-concurrency, out-of-order streams of banking and mobile financial service (MFS) events over a night session in Dhaka (`+06:00`), compiles natural-language English fraud policies into strict-typed condition ASTs, and enforces the exact 7-step banking ledger and hold-capacity pipeline.
+Night Watch processes events within an in-memory night session, applies configurable fraud rules, and returns a decision with the relevant facts and account balance. It is built for the BYTE CITY AI Hackathon Mission 01 API challenge.
 
----
+**Live API:** [night-watch-w83t.onrender.com](https://night-watch-w83t.onrender.com) · [Health check](https://night-watch-w83t.onrender.com/health) · [Interactive API docs](https://night-watch-w83t.onrender.com/docs)
 
-## Architecture Overview
+## Features
 
-| Module | Responsibility |
+- `GET` and `HEAD /health` for health monitoring.
+- `POST /decide` for session setup and banking-event decisions.
+- Strict JSON and field validation with documented error codes.
+- Per-session event ordering, out-of-order buffering, duplicate handling, and stale-sequence detection.
+- In-memory account ledger with approvals, declines, holds, freezes, internal transfers, and analyst verdicts.
+- Dhaka-time transaction facts and 49 history-based `f.*` features.
+- Natural-language rule compilation with Gemini and a deterministic offline fallback.
+- Single-worker async service to keep in-memory session state consistent.
+
+## Tech Stack
+
+| Area | Technology |
 | --- | --- |
-| `app/main.py` | FastAPI entrypoint exposing `GET /health` and `POST /decide` (manual raw-byte JSON handling with zero FastAPI `422` schema interference). |
-| `app/validator.py` | Strict contract validation (`400 MALFORMED_JSON`, `MISSING_FIELD`, `UNKNOWN_TYPE`, `UNKNOWN_SESSION`, `UNKNOWN_ACCOUNT`, `INVALID_FIELD`), enforcing `type(v) is int` / `type(v) is bool` and exact `+06:00` timestamps. |
-| `app/sequencer.py` | Per-session `asyncio.Lock` isolation, out-of-order event buffering, configurable `gap_timeout_ms` timers, idempotent replay of completed & buffered duplicates, `409 PAYLOAD_MISMATCH`, and `409 STALE_SEQ`. |
-| `app/bank.py` | Isolated `SessionState` ledger and exact 7-step pipeline: money-in credits (even on frozen accounts), frozen-account guard, insufficient-funds guard, rule evaluation, Dhaka-hour hold-capacity degradation (`HOLD_CAPACITY_EXCEEDED`), account freeze actions, internal-transfer settlement, and `ANALYST_VERDICT` escrow release/capture + `confirmed_fraud_payees` tracking. |
-| `app/facts.py` | All **8 built-in facts** (`account.balance`, `txn.hour`, `txn.geo_is_home`, `txn.amount_pct_of_monthly_avg`, `counterparty.*`) and all **49 keyword-table historical features** (`f.*`) with exact inclusive `[t - W*60s, t]` `ts` windows, missing-key semantics, and the 6 `include_current=True` aggregations. |
-| `app/rule_engine.py` | Strict JSON-typed AST evaluator (`eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `contains_any` with Unicode NFC + case folding, `is_missing`) and multi-rule severity aggregator (`DECLINE > HOLD > APPROVE`). |
-| `app/rule_compiler.py` | Hybrid compiler combining cross-session rule caching, single-flight request deduplication, batched async Gemini REST calls (`thinkingBudget: 0` on `gemini-2.5*`, key/model rotation on `429`/timeouts), strict AST validation (max depth 5), and per-rule offline fallback. |
-| `app/deterministic_parser.py` | Complete offline Rule Language §1.7 deterministic English-to-AST parser covering all operators, boolean groupings, explicit type casts, Bangla/Unicode literals, and all 8 built-in + 49 historical keywords (mapping unlisted windows/concepts to `unknown.*`). |
+| Language | Python 3.11 |
+| API | FastAPI, Starlette, Uvicorn |
+| HTTP client | HTTPX |
+| Configuration | python-dotenv |
+| Tests | pytest, pytest-asyncio |
+| Runtime rule compiler | Google Gemini API (optional; deterministic fallback is included) |
+| Hosting | Render Web Service |
+| Database | None; session and ledger state are in memory |
 
----
+## Project Structure
 
-## Local Setup & Running
+```text
+app/
+  main.py                 FastAPI app and HTTP endpoints
+  validator.py            Raw JSON and event validation
+  sequencer.py             Session ordering, buffering, and idempotency
+  bank.py                  Ledger and 7-step decision pipeline
+  facts.py                 Built-in facts and historical features
+  rule_engine.py           Strictly typed rule evaluation
+  rule_compiler.py         Gemini integration, cache, and AST validation
+  deterministic_parser.py  Offline English-rule parser
+scripts/
+  verify_api.py            Local or deployed API smoke test
+  test_gemini_live.py      Optional live Gemini check
+tests/                     Unit and integration tests
+render.yaml                Render service configuration
+```
 
-### 1. Create Virtual Environment & Install Dependencies
+## Prerequisites
+
+- Python 3.11 or newer
+- Git
+- A Gemini API key only if you want rules compiled through Gemini. The deterministic parser can handle supported rule text without a key.
+
+## Local Setup
+
+From the project root:
 
 ```bash
 python -m venv .venv
-# Linux / macOS:
-source .venv/bin/activate
-# Windows PowerShell:
+```
+
+Activate the environment:
+
+```powershell
+# Windows PowerShell
 .\.venv\Scripts\Activate.ps1
-
-pip install -r requirements.txt
 ```
-
-### 2. Configure Environment Variables
-
-Copy `.env.example` to `.env` and set your Gemini API key (optional for offline tests; used at runtime for LLM rule compilation with automatic deterministic §1.7 fallback):
 
 ```bash
-cp .env.example .env
+# macOS / Linux
+source .venv/bin/activate
 ```
 
-Supported `.env` variables:
-- `GEMINI_API_KEY`: Primary Google Gemini API key.
-- `GEMINI_API_KEYS`: Optional comma-separated backup free-tier keys rotated automatically on HTTP `429`.
-- `GEMINI_MODEL`: Primary Gemini model (default: `gemini-2.5-flash`).
-- `GEMINI_FALLBACK_MODELS`: Comma-separated fallback cascade (default: `gemini-2.5-flash-lite,gemini-2.0-flash`).
-
-### 3. Start the API Server (Single Async Worker)
-
-> **Important:** Always run with `--workers 1` so all in-memory per-session ledgers, out-of-order buffers, and `asyncio.Lock` primitives reside in a single event loop and remain 100% concurrency-safe.
+Install dependencies:
 
 ```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
+python -m pip install -r requirements.txt
 ```
 
----
+## Environment Variables
 
-## Testing & Verification
+Copy `.env.example` to `.env` and add a Gemini key if you will use the hosted LLM compiler. Never commit `.env` or paste a key into a request body.
 
-### Run Full Automated Unit & Integration Test Suite
+| Variable | Purpose |
+| --- | --- |
+| `GEMINI_API_KEY` | Primary Gemini API key; optional when using the deterministic parser. |
+| `GEMINI_API_KEYS` | Optional comma-separated backup keys. |
+| `GEMINI_MODEL` | Primary model; defaults to `gemini-2.5-flash`. |
+| `GEMINI_FALLBACK_MODELS` | Models to try after the primary model. |
+
+## Run the API
+
+Run one worker because session state is stored in memory:
 
 ```bash
-pytest -v
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
 ```
 
-### Test Live Gemini Free-Tier Rule Compilation
+Then open:
 
-After placing `GEMINI_API_KEY` in `.env`:
+- Health: <http://127.0.0.1:8000/health>
+- Interactive API docs: <http://127.0.0.1:8000/docs>
+
+## API
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/health` | Returns `{"status":"ok"}`. |
+| HEAD | `/health` | Health check for monitors that send HEAD requests. |
+| POST | `/decide` | Starts a session or submits an event for a decision. |
+
+### Request flow
+
+1. Send a `SESSION_START` event with `seq: 1`, session configuration, accounts, and rules.
+2. Send later events with the same `session_id` and increasing sequence numbers (`2`, `3`, ...).
+3. Inspect the HTTP status and JSON response. Money events include the decision and resulting `balance_after`; other event types return `ACK`.
+
+Example health check:
 
 ```bash
-python scripts/test_gemini_live.py
+curl -i http://127.0.0.1:8000/health
 ```
 
-### Verify a Running Local or Deployed Endpoint End-to-End
+Example malformed request (expected `400 MALFORMED_JSON`):
 
-Replays `GET /health`, full Night 0 (`P-03`) with concurrent out-of-order `[4, 3]` wave, `400` validation checks, and a 30-request rush-hour concurrency benchmark:
+```bash
+curl -i -X POST http://127.0.0.1:8000/decide \
+  -H 'Content-Type: application/json' \
+  -d ''
+```
+
+Use `/docs` or Postman to send a complete JSON event. The `SESSION_START` configuration and event-specific required fields are validated before state changes.
+
+### Error responses
+
+Errors use a JSON body such as `{"error":"MISSING_FIELD"}`.
+
+| HTTP status | Examples |
+| --- | --- |
+| 400 | `MALFORMED_JSON`, `MISSING_FIELD`, `INVALID_FIELD`, `UNKNOWN_TYPE`, `UNKNOWN_SESSION`, `UNKNOWN_ACCOUNT` |
+| 409 | `PAYLOAD_MISMATCH`, `STALE_SEQ` |
+| 422 | `COMPILATION_FAILED` |
+
+## Tests and Verification
+
+Run the automated test suite:
+
+```bash
+python -m pytest -v
+```
+
+Run the API verifier against a local server:
 
 ```bash
 python scripts/verify_api.py --base-url http://127.0.0.1:8000
 ```
 
----
+The verifier checks `/health`, the included Night 0 sample flow with out-of-order events, validation responses, and concurrent transfers. It does not require the live Gemini API key for the deterministic fallback path.
 
-## Deployment
+Optional live Gemini check:
 
-### Option A — Render (`render.yaml`)
+```bash
+python scripts/test_gemini_live.py
+```
 
-1. Connect the repository/branch in Render (**Blueprint** or **Web Service**).
-2. `render.yaml` configures:
-   - Build command: `pip install -r requirements.txt`
-   - Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1`
-   - Health check path: `/health`
-3. In the Render dashboard **Environment** tab, set `GEMINI_API_KEY` (and optional `GEMINI_API_KEYS`).
-4. Verify the live HTTPS URL:
-   ```bash
-   python scripts/verify_api.py --base-url https://<your-service>.onrender.com
-   ```
+## Deployment on Render
 
----
+This repository includes `render.yaml`. If Render can access the GitHub repository, create a **Blueprint** from it. For a public repository that does not appear in Render's GitHub list, create **New → Web Service → Public Git Repository** and enter the repository URL. Leave **Root Directory** blank when the project files are at the repository root.
 
-## Tech Stack & Open-Source Credits
+For manual service setup, use:
 
-- **Python 3.11+** (standard library `asyncio`, `dataclasses`, `datetime`, `unicodedata`, `json`, `re`)
-- **[FastAPI](https://fastapi.tiangolo.com/)** & **[Starlette](https://www.starlette.io/)** — ASGI web framework
-- **[Uvicorn](https://www.uvicorn.org/)** — Lightning-fast ASGI server (`--workers 1`)
-- **[HTTPX](https://www.python-httpx.org/)** — Async HTTP client for Gemini REST calls and ASGI/live testing
-- **[python-dotenv](https://github.com/theskumar/python-dotenv)** — `.env` configuration loader
-- **[Pytest](https://docs.pytest.org/)** & **[pytest-asyncio](https://github.com/pytest-dev/pytest-asyncio)** — Async test suite
-- **[Google Gemini API](https://ai.google.dev/)** (`generativelanguage.googleapis.com`) — Runtime natural-language fraud-rule compilation
+- Runtime: Python 3
+- Build command: `pip install -r requirements.txt`
+- Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1`
+- Health check path: `/health`
+- Environment variable: `PYTHON_VERSION=3.11.11`
 
----
+Add `GEMINI_API_KEY` in Render's Environment settings if using Gemini. Public Git Repository services need manual deploys after repository changes; a Git-connected service can deploy automatically from its linked branch.
 
-## AI Tools Disclosure (Rulebook §3.1 & §4.1)
+## State and Runtime Notes
 
-In accordance with Byte City AI Hackathon Rulebook §3.1 and §4.1, we disclose the use of the following AI tools and models:
+- Session, ledger, rule cache, and event history are held in memory. A process restart clears active sessions.
+- Run a single Uvicorn worker; multiple workers would have separate in-memory state.
+- Render's free web services can spin down while idle, so the first request after inactivity may take longer.
 
-1. **Runtime AI Integration — Google Gemini API (`gemini-2.5-flash`, `gemini-2.5-flash-lite`, `gemini-2.0-flash`):** Used inside `app/rule_compiler.py` via the official Google Generative Language REST API to translate natural-language English fraud policies (`SESSION_START` and `RULES_UPDATE`) into validated Night Watch JSON condition ASTs, paired with strict AST validation and a deterministic offline Rule Language §1.7 fallback parser (`app/deterministic_parser.py`).
-2. **Development AI Assistance — Google Gemini & Google Antigravity AI Coding Assistant:** Used during software development for architecture planning, code generation, edge-case auditing, and automated test authoring. All generated logic, ledger mechanics, and specifications were verified against comprehensive unit, concurrency, and Night 0 end-to-end tests.
+## AI Models and Tools
+
+**Runtime AI:** Google Gemini API is used to translate natural-language rules into a validated condition AST. The configured model defaults to `gemini-2.5-flash`, with `gemini-2.5-flash-lite` and `gemini-2.0-flash` as configured fallback models. When Gemini is unavailable or no key is configured, supported rules can use the deterministic parser.
+
+**AI coding assistance:** Google Gemini and Google Antigravity AI Coding Assistant were used during development for planning, implementation assistance, and test authoring. The team reviewed and tested the resulting code.
+
+## Credits
+
+- [FastAPI](https://fastapi.tiangolo.com/), [Starlette](https://www.starlette.io/), and [Uvicorn](https://www.uvicorn.org/) for the API runtime.
+- [HTTPX](https://www.python-httpx.org/) for async HTTP requests and API checks.
+- [python-dotenv](https://github.com/theskumar/python-dotenv) for local environment configuration.
+- [pytest](https://docs.pytest.org/) and [pytest-asyncio](https://pytest-asyncio.readthedocs.io/) for automated tests.
+- [Google Gemini API](https://ai.google.dev/) for optional natural-language rule compilation.
