@@ -391,6 +391,8 @@ def validate_event(
         raise ValidationError(400, "INVALID_FIELD")
     if not (is_strict_int(data["seq"]) and data["seq"] >= 1):
         raise ValidationError(400, "INVALID_FIELD")
+    if event_type == "SESSION_START" and data["seq"] != 1:
+        raise ValidationError(400, "INVALID_FIELD")
     if not is_valid_timestamp(data["ts"]):
         raise ValidationError(400, "INVALID_FIELD")
     if not is_valid_timestamp(data["received_at"]):

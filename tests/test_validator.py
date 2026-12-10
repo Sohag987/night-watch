@@ -9,15 +9,15 @@ from fastapi.testclient import TestClient
 import httpx
 import pytest
 
-from app.main import app, known_sessions
+from app.main import app, sequencer
 from app.validator import ValidationError, is_strict_int, validate_event
 
 
 @pytest.fixture(autouse=True)
 def reset_known_sessions() -> None:
-    known_sessions.clear()
+    sequencer.clear()
     yield
-    known_sessions.clear()
+    sequencer.clear()
 
 
 @pytest.fixture
@@ -54,7 +54,11 @@ def session_start_event(session_id: str = "sess_1", seq: int = 1) -> dict[str, A
                 {"account_id": "acc_1", "customer_id": "cust_1", "balance": 100000},
                 {"account_id": "acc_2", "customer_id": "cust_2", "balance": 0},
             ],
-            "rules": {"version": 1, "items": [{"id": "R1", "raw": "any opaque format"}]},
+            "rules": {
+                "version": "v1",
+                "default": {"decision": "APPROVE", "reason": "NONE"},
+                "rules": [],
+            },
         },
     }
 
@@ -161,7 +165,7 @@ def test_counterparty_first_seen_missing_key_vs_null(api_client: TestClient) -> 
     ev_null_first_seen = transfer_event(first_seen=None)
     resp_ok = api_client.post("/decide", json=ev_null_first_seen)
     assert resp_ok.status_code == 200
-    assert resp_ok.json()["decision"] == "ACK"
+    assert resp_ok.json()["decision"] == "APPROVE"
 
     # Missing first_seen key MUST return 400 MISSING_FIELD
     ev_missing_first_seen = transfer_event()
@@ -320,7 +324,7 @@ def test_invalid_amount_values(api_client: TestClient, bad_amount: Any) -> None:
     assert_error(api_client.post("/decide", json=ev), "INVALID_FIELD")
 
 
-@pytest.mark.parametrize("bad_seq", [False, True, 0, -1, 1.5, "1"])
+@pytest.mark.parametrize("bad_seq", [False, True, 0, -1, 1.5, "1", 2])
 def test_invalid_seq_values(api_client: TestClient, bad_seq: Any) -> None:
     ev = session_start_event()
     ev["seq"] = bad_seq
@@ -465,12 +469,8 @@ def test_extra_unknown_fields_are_ignored(api_client: TestClient) -> None:
     txn["counterparty"]["extra_branch"] = "Gulshan"
     resp_txn = api_client.post("/decide", json=txn)
     assert resp_txn.status_code == 200
-    assert resp_txn.json() == {
-        "decision": "ACK",
-        "reason_codes": ["NONE"],
-        "matched_rules": [],
-        "actions": [],
-    }
+    assert resp_txn.json()["decision"] == "APPROVE"
+    assert resp_txn.json()["balance_after"] == 95000
 
 
 def test_all_15_official_event_types_pass_when_valid(api_client: TestClient) -> None:
@@ -590,7 +590,11 @@ def test_all_15_official_event_types_pass_when_valid(api_client: TestClient) -> 
             "type": "RULES_UPDATE",
             "ts": "2026-05-01T22:12:00+06:00",
             "received_at": "2026-05-01T22:12:01+06:00",
-            "rules": {"version": 2, "rules": []},
+            "rules": {
+                "version": "v2",
+                "default": {"decision": "APPROVE", "reason": "NONE"},
+                "rules": [],
+            },
         },
         {
             "session_id": "sess_1",
@@ -610,11 +614,20 @@ def test_all_15_official_event_types_pass_when_valid(api_client: TestClient) -> 
         },
     ]
 
+    money_types = {
+        "TRANSFER",
+        "MFS_CASHOUT",
+        "CARD_TXN",
+        "BILL_PAY",
+        "SALARY_CREDIT",
+        "REMITTANCE_IN",
+    }
     assert len(events) == 15
     for ev in events:
         resp = api_client.post("/decide", json=ev)
         assert resp.status_code == 200, f"Failed on {ev['type']}: {resp.text}"
-        assert resp.json()["decision"] == "ACK"
+        expected_decision = "APPROVE" if ev["type"] in money_types else "ACK"
+        assert resp.json()["decision"] == expected_decision
 
 
 def test_is_strict_int_helper_and_direct_validate_event() -> None:

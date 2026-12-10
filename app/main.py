@@ -8,20 +8,20 @@ from typing import AsyncIterator
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.sequencer import NightWatchSequencer
 from app.validator import ValidationError, validate_event
 
-# Temporary Step 1 in-memory session -> account_ids store
-known_sessions: dict[str, set[str]] = {}
+sequencer = NightWatchSequencer()
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    known_sessions.clear()
+    sequencer.clear()
     yield
-    known_sessions.clear()
+    sequencer.clear()
 
 
-app = FastAPI(title="Night Watch", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Night Watch", version="0.3.0", lifespan=lifespan)
 
 
 @app.get("/health")
@@ -33,24 +33,12 @@ async def health() -> dict[str, str]:
 async def decide(request: Request) -> JSONResponse:
     raw_body = await request.body()
     try:
-        event = validate_event(raw_body, known_sessions)
+        event = validate_event(raw_body, sequencer.get_known_sessions())
     except ValidationError as exc:
         return JSONResponse(
             status_code=exc.status_code,
             content={"error": exc.error_code},
         )
 
-    if event["type"] == "SESSION_START":
-        known_sessions[event["session_id"]] = {
-            acc["account_id"] for acc in event["config"]["accounts"]
-        }
-
-    return JSONResponse(
-        status_code=200,
-        content={
-            "decision": "ACK",
-            "reason_codes": ["NONE"],
-            "matched_rules": [],
-            "actions": [],
-        },
-    )
+    status_code, body = await sequencer.handle_event(event)
+    return JSONResponse(status_code=status_code, content=body)
