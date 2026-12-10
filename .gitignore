@@ -1,1 +1,8 @@
+__pycache__/
+*.py[cod]
+.venv/
 /hack_env
+.env
+.pytest_cache/
+*.pdf
+Night_Watch_Night_0.json
