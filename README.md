@@ -111,6 +111,8 @@ Then open:
 
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
+| GET | `/` | Returns the team name, `Ctrl-Z Warriors`. |
+| HEAD | `/` | Returns HTTP 200 for monitors that send HEAD requests to the root URL. |
 | GET | `/health` | Returns `{"status":"ok"}`. |
 | HEAD | `/health` | Health check for monitors that send HEAD requests. |
 | POST | `/decide` | Starts a session or submits an event for a decision. |
