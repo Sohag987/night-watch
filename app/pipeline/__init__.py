@@ -1,0 +1,1 @@
+"""The money decision pipeline."""

@@ -1,0 +1,9 @@
+{
+  "session_id": "night-0",
+  "expected": [
+    {"seq": 0, "decision": "ALLOW", "rule_id": null, "reason_codes": ["SESSION_START"]},
+    {"seq": 1, "decision": "ALLOW", "rule_id": null, "reason_codes": []},
+    {"seq": 2, "decision": "HOLD", "rule_id": "large_new_payee", "reason_codes": ["large_new_payee"]},
+    {"seq": 3, "decision": "ALLOW", "rule_id": null, "reason_codes": []}
+  ]
+}

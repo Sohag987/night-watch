@@ -1,0 +1,67 @@
+{
+  "session_id": "night-0",
+  "events": [
+    {
+      "seq": 0,
+      "type": "SESSION_START",
+      "ts": "2024-03-15T19:00:00+06:00",
+      "payload": {
+        "accounts": [
+          {"account_id": "a1", "balance": 100000, "monthly_avg_amount": 20000},
+          {"account_id": "a2", "balance": 50000, "monthly_avg_amount": 8000}
+        ],
+        "ruleset": {
+          "rules": [
+            {
+              "id": "large_new_payee",
+              "priority": 10,
+              "when": "if amount is greater than 50000 and the payee is new then HOLD"
+            },
+            {
+              "id": "weekend_night",
+              "priority": 20,
+              "when": "if txn.hour is greater than 22 then BLOCK"
+            },
+            {
+              "id": "frozen_account",
+              "priority": 5,
+              "when": "if account is frozen then BLOCK"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "seq": 1,
+      "type": "TRANSFER",
+      "ts": "2024-03-15T19:30:00+06:00",
+      "payload": {
+        "account_id": "a1",
+        "amount": 10000,
+        "payee_id": "p-known",
+        "currency": "BDT"
+      }
+    },
+    {
+      "seq": 2,
+      "type": "TRANSFER",
+      "ts": "2024-03-15T21:00:00+06:00",
+      "payload": {
+        "account_id": "a1",
+        "amount": 75000,
+        "payee_id": "p-new",
+        "currency": "BDT"
+      }
+    },
+    {
+      "seq": 3,
+      "type": "LOGIN",
+      "ts": "2024-03-15T21:05:00+06:00",
+      "payload": {
+        "account_id": "a1",
+        "device_id": "d-1",
+        "success": true
+      }
+    }
+  ]
+}
